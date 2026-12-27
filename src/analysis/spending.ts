@@ -261,7 +261,7 @@ export function spendingByCategoryByMonth(input: CategoryAnalysisInput): Spendin
  * measurement's clothes. When no month in the range is complete there is no
  * average at all — the field is absent and the reason is stated.
  */
-export function monthlyBurn(input: AnalysisInput): BurnReport {
+export function monthlyBurn(input: CategoryAnalysisInput): BurnReport {
   const prepared = prepare(input);
 
   const byMonth = new Map<string, CachedTransaction[]>();
@@ -275,9 +275,11 @@ export function monthlyBurn(input: AnalysisInput): BurnReport {
   const months: MonthlyBurn[] = prepared.months.map((month) => {
     const transactions = byMonth.get(month) ?? [];
 
+    const outflows = transactions.filter((transaction) => amountCentsOf(transaction) < 0);
     return {
       period: periodStatus(month, prepared.coverage, input.asOf),
-      outflow: traceFigure(transactions.filter((transaction) => amountCentsOf(transaction) < 0)),
+      outflow: traceFigure(outflows),
+      outflowReview: reviewOutflows(outflows, input.categoryNames),
       inflow: traceFigure(transactions.filter((transaction) => amountCentsOf(transaction) > 0)),
       net: traceFigure(transactions),
     };
@@ -318,3 +320,33 @@ export function monthlyBurn(input: AnalysisInput): BurnReport {
 
 /** Shared by the recurring-charge analysis, which needs the same preparation. */
 export const prepareForAnalysis = prepare;
+
+// Only review rows still included after explicit transfers and other exclusions.
+// A category label or model prediction alone cannot prove a transfer.
+function reviewOutflows(
+  rows: CachedTransaction[],
+  names: ReadonlyMap<string, string> = new Map(),
+): MonthlyBurn["outflowReview"] {
+  const possibleTransfer: CachedTransaction[] = [];
+  const uncategorized: CachedTransaction[] = [];
+  const remaining: CachedTransaction[] = [];
+  for (const row of rows) {
+    const bucket = bucketOf(row, names);
+    if (
+      /^(?:transfers?|credit card payments?)(?:$|\s*[:–-])/i.test(bucket.categoryName.trim()) ||
+      row.mlTxnClassification === "CREDIT_CARD_PAYMENT" ||
+      row.mlTxnClassification === "TRANSFER"
+    ) {
+      possibleTransfer.push(row);
+    } else if (bucket.key === UNCATEGORIZED_LABEL) {
+      uncategorized.push(row);
+    } else {
+      remaining.push(row);
+    }
+  }
+  return {
+    possibleTransfer: traceFigure(possibleTransfer),
+    uncategorized: traceFigure(uncategorized),
+    remaining: traceFigure(remaining),
+  };
+}

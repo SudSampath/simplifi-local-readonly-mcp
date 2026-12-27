@@ -136,3 +136,30 @@ describe("Given a range whose months are all finished and fully cached", () => {
     expect(report.averageMonthlyOutflowCents).toBe(-1_000);
   });
 });
+
+describe("Given debits with uncertain categories and confirmed transfers", () => {
+  test("When calculating monthly burn, then review groups reconcile without changing the gross total", () => {
+    const report = monthlyBurn({
+      transactions: [
+        ...TRANSFER,
+        aCachedTransaction({ id: "label", coa: { type: "CATEGORY", id: "move" }, amountCents: -400 }),
+        aCachedTransaction({ id: "hint", coa: { type: "CATEGORY", id: "0" }, amountCents: -300,
+          mlTxnClassification: "CREDIT_CARD_PAYMENT" }),
+        aCachedTransaction({ id: "unknown", coa: { type: "CATEGORY", id: "0" }, amountCents: -200 }),
+        aCachedTransaction({ id: "fee", amountCents: -100 }),
+        aCachedTransaction({ id: "income", amountCents: 500 }),
+      ],
+      categoryNames: new Map([["move", "Transfer: Brokerage"], ["cat-supplies", "Transfer fees"]]),
+      from: "2026-01-01", to: "2026-01-31", asOf: "2026-02-01",
+      cachedEarliest: "2026-01-01", cachedLatest: "2026-02-01",
+    });
+    const month = report.months[0]!;
+    const review = month.outflowReview;
+    expect(review.possibleTransfer.transactionIds).toEqual(["label", "hint"]);
+    expect(review.uncategorized.transactionIds).toEqual(["unknown"]);
+    expect(review.remaining.transactionIds).toEqual(["fee"]);
+    expect(Object.values(review).reduce((sum, group) => sum + group.totalCents, 0)).toBe(month.outflow.totalCents);
+    expect(report.averageMonthlyOutflowCents).toBe(-1000);
+    expect(month.net.totalCents).toBe(-500);
+  });
+});
