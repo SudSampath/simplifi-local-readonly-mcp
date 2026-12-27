@@ -57,11 +57,11 @@ export class AnalysisService {
 
   public async spendingByCategory(input: AnalysisRangeInput = {}): Promise<SpendingByCategoryReport> {
     const loaded = await this.load(input);
-    return spendingByCategoryByMonth({ ...loaded, categoryNames: this.categoryNames() });
+    return spendingByCategoryByMonth({ ...loaded, categoryNames: cachedCategoryNames(this.db) });
   }
 
   public async monthlyBurn(input: AnalysisRangeInput = {}): Promise<BurnReport> {
-    return monthlyBurn(await this.load(input));
+    return monthlyBurn({ ...(await this.load(input)), categoryNames: cachedCategoryNames(this.db) });
   }
 
   public async recurringCharges(
@@ -78,16 +78,6 @@ export class AnalysisService {
       minChangeCents: input.minChangeCents,
       minEstablishedRun: input.minEstablishedRun,
     });
-  }
-
-  private categoryNames(): Map<string, string> {
-    const names = new Map<string, string>();
-    for (const category of this.db.listCategories()) {
-      if (typeof category.id === "string" && typeof category.name === "string") {
-        names.set(category.id, category.name);
-      }
-    }
-    return names;
   }
 
   /**
@@ -121,40 +111,54 @@ export class AnalysisService {
 
     await this.referenceDataService.ensureCategoriesFresh(this.maxStaleMs);
 
-    const asOf = input.asOf ?? localToday();
-    const to = input.to ?? asOf;
-    const from = input.from ?? defaultFrom(asOf);
-
-    const transactions = this.db.listTransactionsInRange({
-      dateFrom: from,
-      dateTo: to,
-      accountId: input.accountId,
-    });
-
-    const known = new Map(transactions.map((transaction) => [transaction.id, transaction]));
-
-    const missingCounterparts = new Set<string>();
-    for (const transaction of transactions) {
-      const counterpartId = transaction.transfer?.id;
-      if (typeof counterpartId === "string" && counterpartId.length > 0 && !known.has(counterpartId)) {
-        missingCounterparts.add(counterpartId);
-      }
-    }
-
-    for (const counterpart of this.db.getTransactionsByIds([...missingCounterparts])) {
-      known.set(counterpart.id, counterpart);
-    }
-
-    const coverage = this.db.getTransactionCoverage({ asOf });
-
-    return {
-      transactions,
-      known,
-      from,
-      to,
-      asOf,
-      cachedEarliest: coverage.earliest,
-      cachedLatest: coverage.latest,
-    };
+    return loadCachedRange(this.db, input);
   }
+}
+
+export function loadCachedRange(db: DatabaseContext, input: AnalysisRangeInput) {
+  const asOf = input.asOf ?? localToday();
+  const to = input.to ?? asOf;
+  const from = input.from ?? defaultFrom(asOf);
+
+  const transactions = db.listTransactionsInRange({
+    dateFrom: from,
+    dateTo: to,
+    accountId: input.accountId,
+  });
+
+  const known = new Map(transactions.map((transaction) => [transaction.id, transaction]));
+
+  const missingCounterparts = new Set<string>();
+  for (const transaction of transactions) {
+    const counterpartId = transaction.transfer?.id;
+    if (typeof counterpartId === "string" && counterpartId.length > 0 && !known.has(counterpartId)) {
+      missingCounterparts.add(counterpartId);
+    }
+  }
+
+  for (const counterpart of db.getTransactionsByIds([...missingCounterparts])) {
+    known.set(counterpart.id, counterpart);
+  }
+
+  const coverage = db.getTransactionCoverage({ asOf });
+
+  return {
+    transactions,
+    known,
+    from,
+    to,
+    asOf,
+    cachedEarliest: coverage.earliest,
+    cachedLatest: coverage.latest,
+  };
+}
+
+export function cachedCategoryNames(db: DatabaseContext): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const category of db.listCategories()) {
+    if (typeof category.id === "string" && typeof category.name === "string") {
+      names.set(category.id, category.name);
+    }
+  }
+  return names;
 }

@@ -41,3 +41,6 @@ scratch/
 # and family assets. A synthetic, publishable example lives under
 # examples/monthly-dashboard instead.
 site/
+
+# Generated local finance notes
+Household cash flow ????-??-??.md

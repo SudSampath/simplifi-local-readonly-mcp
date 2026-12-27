@@ -211,6 +211,47 @@ is involved.
 | Config seems to be ignored | The server reads `.env` from the repository directory, not your working directory. Run it with no configuration and it prints the exact path it is looking in. Set `SIMPLIFI_MCP_HOME` to point somewhere else. |
 | Empty or stale results | The first query performs a full sync and can take a while. Most tools accept `refresh: true` to force a re-sync. The exceptions are `spending_by_category`, `monthly_burn`, `recurring_charge_changes`, and `search_merchants`, which read whatever the cache already holds — call a tool that does accept `refresh` first if you need those recomputed against fresh data. |
 
+## Save a cash flow snapshot for Obsidian
+
+After a successful transaction sync today, run this from the project directory
+with the cache file and an existing private note folder outside the repository.
+
+```bash
+npm run snapshot -- ./data/cache.sqlite "/path/to/vault/personal/finance"
+```
+
+The command reads SQLite locally and creates one dated Markdown note. It refuses
+to overwrite an existing note. It uses the same calculations as `monthly_burn`
+for this month and the previous two. It includes aggregate cash flow, review
+counts and amounts, and sync time. It omits merchants, account details,
+transaction IDs and credentials. Anyone with access to the note, including
+through vault sync, can see the totals. No schedule or network service is added.
+
+### Private website and MCP imports
+
+Use the browser-compatible Zod module in `src/finance-note.ts`. Pass a single
+Markdown note to `parseFinanceNote(text)` and branch on the returned
+`FinanceNote.kind`. The single fenced JSON block is canonical. Reject invalid
+or unsupported versions. Keep vault access on the authenticated server and
+exclude private notes from public builds, logs and repositories.
+
+Version 1 uses USD integer cents. Select the latest local `asOf` for each kind.
+For `cash-flow`, key rows by month across overlapping reports. Outflows are
+positive, net is signed, and review amounts are subsets of outflows.
+For `pay-plan`, match allocations by destination key. Observations describe
+past deposits. Multiply each draft per-paycheck amount by paychecksPerMonth
+for the monthly scenario. Never add planned or statement amounts to cash-flow
+actuals. The snapshot command generates cash-flow notes only.
+Add active monthlyTargets once per month, respecting startMonth. These are
+user preferences, separate from draft per-paycheck rows. A taxYear earmark
+is a savings intention, never proof of an IRA contribution. Treat priorPlan
+as self-reported unless verified.
+
+Optional `fundPurposes` lists the uses of a savings fund. Keep destination
+keys stable when changing labels. Both [cash flow](examples/finance-notes/cash-flow.md)
+and [pay plan](examples/finance-notes/pay-plan.md) examples use invented data.
+Run the export command from a source checkout with development dependencies installed.
+
 ## Safety model
 
 The important boundaries are tested rather than documented only:

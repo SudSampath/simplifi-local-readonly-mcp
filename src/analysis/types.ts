@@ -151,6 +151,12 @@ export interface MonthlyBurn {
   period: PeriodStatus;
   /** Money out. The sum of the negative amounts, so it is itself negative. */
   outflow: TracedFigure;
+  /** Disjoint subsets of outflow. Review flags are hints, not confirmed transfers. */
+  outflowReview: {
+    possibleTransfer: TracedFigure;
+    uncategorized: TracedFigure;
+    remaining: TracedFigure;
+  };
   /** Money in. */
   inflow: TracedFigure;
   /** Inflow plus outflow. Negative means the month spent more than it took in. */
